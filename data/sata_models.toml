@@ -3,6 +3,8 @@ match = "CT1000MX500SSD1"
 family = "Crucial MX500"
 total_written_attr = 246
 total_written_unit_bytes = 512
+# Unit verified by known-quantity writes (256 MiB dd -> raw delta x 512 B).
+calibrated = true
 wear_attr = 202
 wear_kind = "lifetime_remain"
 
@@ -12,6 +14,8 @@ family = "SanDisk X400"
 total_written_attr = 241
 # Despite the attribute name, the measured increase of 64 per GiB means 16 MiB per count.
 total_written_unit_bytes = 16777216
+# Unit verified by known-quantity writes (1 GiB dd -> raw delta 64).
+calibrated = true
 wear_attr = 201
 wear_kind = "lifetime_remain"
 

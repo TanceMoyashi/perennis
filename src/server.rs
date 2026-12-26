@@ -86,6 +86,14 @@ fn api(c: &Config, file: &Path, method: &str, path: &str, q: &str, body: &[u8]) 
             now(),
             &param(q, "range").unwrap_or_else(|| "24h".into()),
         ),
+        "/api/tbw-prompt" => {
+            let serial = param(q, "serial").ok_or("missing serial")?;
+            let (model, capacity) = db::find_drive(&db, &serial)?;
+            let lang = param(q, "lang")
+                .filter(|l| matches!(l.as_str(), "ja" | "en"))
+                .unwrap_or_else(|| c.settings.language.clone());
+            Ok(json!({"prompt": crate::tbw_prompt::render(&lang, &model, capacity)}))
+        }
         "/api/speedtests" => db::history(&db),
         "/api/dbinfo" => {
             let mut info = db::info(&db, c)?;
@@ -93,6 +101,7 @@ fn api(c: &Config, file: &Path, method: &str, path: &str, q: &str, body: &[u8]) 
                 .into_iter()
                 .filter(|s| smart::tool(s).is_none())
                 .collect::<Vec<_>>());
+            info["smart_sec"] = json!(c.settings.smart_sec);
             Ok(info)
         }
         _ => Err("unknown endpoint".into()),

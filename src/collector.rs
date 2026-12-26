@@ -29,18 +29,29 @@ struct State {
     names: Names,
     active: Option<String>,
     pending: HashSet<String>,
+    counter: Counter,
 }
 type Shared = Arc<Mutex<State>>;
 fn refresh(db: &Connection, c: &Settings, state: &Shared) -> Result<()> {
-    let mut names = Names::new();
-    for device in diskstats::scan()?.keys() {
+    // Per device: read SMART, then immediately fold that drive's
+    // diskstats delta in (sync_drive) before moving to the next
+    // device, so a baseline adoption pairs the SMART total with an
+    // observed total sampled at the same instant (DESIGN §11.2).
+    // Batching all SMART reads first would skew the pairs by the
+    // other drives' smartctl runtimes.
+    let devices: Vec<String> = diskstats::scan()?.keys().cloned().collect();
+    let mut seen = HashSet::new();
+    for device in &devices {
         let s = smart::get(device);
+        seen.insert(device.clone());
+        let mut guard = state.lock().unwrap();
+        guard.names.insert(device.clone(), s.serial.clone());
         if !c.drives.get(&s.serial).is_some_and(|d| d.excluded) {
-            db::snapshot(db, now(), device, &s)?;
+            let hint = guard.sync_drive(db, device, &s.serial)?;
+            db::snapshot(db, now(), device, &s, Some(hint))?;
         }
-        names.insert(device.clone(), s.serial);
     }
-    state.lock().unwrap().names = names;
+    state.lock().unwrap().names.retain(|d, _| seen.contains(d));
     Ok(())
 }
 fn delta(a: u64, b: u64) -> u64 {
@@ -52,25 +63,24 @@ struct Counter {
     processes: procio::Snapshot,
     last_poll: i64,
 }
-impl Counter {
-    fn poll(&mut self, db: &Connection, c: &Settings, state: &Shared) -> Result<()> {
+impl State {
+    fn poll(&mut self, db: &Connection, c: &Settings) -> Result<()> {
         let polled_at = now();
         let processes = procio::scan()?;
         let mut next = HashMap::new();
         let mut values = vec![];
-        let mut guard = state.lock().unwrap();
         for (device, (w, r)) in diskstats::scan()? {
-            let Some(id) = guard.names.get(&device) else {
+            let Some(id) = self.names.get(&device) else {
                 continue;
             };
             if c.drives.get(id).is_some_and(|d| d.excluded) {
                 continue;
             }
-            if let Some((prev, a, b)) = self.previous.get(&device) {
+            if let Some((prev, a, b)) = self.counter.previous.get(&device) {
                 if prev == id {
-                    let test = guard.active.as_ref().is_some_and(|s| s == "*" || s == id)
-                        || guard.pending.contains(id)
-                        || guard.pending.contains("*");
+                    let test = self.active.as_ref().is_some_and(|s| s == "*" || s == id)
+                        || self.pending.contains(id)
+                        || self.pending.contains("*");
                     values.push((id.clone(), delta(*a, w), delta(*b, r), test));
                 }
             }
@@ -80,13 +90,54 @@ impl Counter {
             db,
             polled_at,
             &values,
-            procio::delta(&self.processes, &processes, self.last_poll),
+            procio::delta(&self.counter.processes, &processes, self.counter.last_poll),
         )?;
-        guard.pending.clear();
-        self.previous = next;
-        self.processes = processes;
-        self.last_poll = polled_at;
+        self.pending.clear();
+        self.counter.previous = next;
+        self.counter.processes = processes;
+        self.counter.last_poll = polled_at;
         Ok(())
+    }
+    // Fold one drive's pending diskstats delta into the database and
+    // return its observed total. Used at SMART collection time so the
+    // baseline logic sees a current observed value. Process attribution
+    // stays with the periodic poll; only the drive delta is folded in.
+    // The counter advances only after the delta is persisted, and any
+    // failure aborts the refresh: running the baseline machinery on a
+    // stale observed total could double-count writes.
+    fn sync_drive(&mut self, db: &Connection, device: &str, serial: &str) -> Result<i64> {
+        let scan = diskstats::scan()?;
+        let (w, r) = *scan
+            .get(device)
+            .ok_or("device missing from diskstats")?;
+        match self.counter.previous.get(device) {
+            // First contact for this drive: set its reference from the
+            // scan taken right after its SMART read (no delta is
+            // recorded for the span before startup).
+            None => {
+                self.counter
+                    .previous
+                    .insert(device.to_string(), (serial.to_string(), w, r));
+            }
+            Some((prev, a, b)) if prev == serial => {
+                let test = self.active.as_ref().is_some_and(|s| s == "*" || s == serial)
+                    || self.pending.contains(serial)
+                    || self.pending.contains("*");
+                let values = vec![(serial.to_string(), delta(*a, w), delta(*b, r), test)];
+                db::samples(db, now(), &values, Default::default())?;
+                self.counter
+                    .previous
+                    .insert(device.to_string(), (serial.to_string(), w, r));
+            }
+            // A different drive now answers to this device name:
+            // re-origin without recording a delta.
+            Some(_) => {
+                self.counter
+                    .previous
+                    .insert(device.to_string(), (serial.to_string(), w, r));
+            }
+        }
+        db::observed_total(db, serial)
     }
 }
 fn resolve(path: &Path, names: &Names) -> Option<String> {
@@ -187,13 +238,13 @@ pub fn run(path: &Path) -> Result<()> {
     let worker = state.clone();
     let counters = db::open(&c.db_path)?;
     thread::spawn(move || {
-        let mut counter = Counter::default();
         let mut last = None;
         let mut day = String::new();
         loop {
             let c = shared.lock().unwrap().clone();
             if last.is_none_or(|t: Instant| t.elapsed().as_secs() >= c.counter_sec as u64) {
-                if let Err(e) = counter.poll(&counters, &c, &worker) {
+                let result = worker.lock().unwrap().poll(&counters, &c);
+                if let Err(e) = result {
                     eprintln!("counter: {e}")
                 }
                 last = Some(Instant::now());

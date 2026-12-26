@@ -50,10 +50,24 @@ function card(d){
   const e=d.estimate;
   const box=el('section',el('h2',link('/drive?serial='+encodeURIComponent(d.serial),d.name)),el('small',d.serial));
   if(d.warning||d.excluded){const p=el('p',t(d.excluded?'excluded':'warning'));p.className='warn';box.append(p);}
-  box.append(fields([['capacity',bytes(d.capacity_bytes)],['total',bytes(d.total)],['consumed',fmt(e.consumed,'%')],['wear',fmt(d.percentage_used??d.wear_percent,'%')],['avg7',bytes(e.average[1])],['days',fmt(e.days)],['eta',e.eta],['temperature',fmt(d.temperature_c,' °C')]]));
-  if(e.tbw==null)box.append(el('p',t('assumption')));
+  box.append(fields([['capacity',bytes(d.capacity_bytes)],['total',bytes(d.total)],['consumed',fmt(e.consumed,'%')],['avg7',bytes(e.average[1])],['days',fmt(e.days)],['eta',e.eta]]));
+  const c=d.combined;
+  if(c){
+    const p=el('p',t('combined_'+c.state));
+    if(c.state==='conflict'||c.state==='rollback'||c.diverged)p.className='warn';
+    box.append(p);
+    if(c.diverged)box.append(el('p',t('combined_diverged')));
+  }
+  const now=el('div',el('h3',t('current')),fields([['status',d.smart_passed==null?'—':t(d.smart_passed?'passed':'failed')],['hours',fmt(d.power_on_hours)],['temperature',fmt(d.temperature_c,' °C')],['wear',fmt(d.percentage_used??d.wear_percent,'%')]]));
+  if(d.smart_ts)now.append(el('small',t('updated'),' ',stamp(d.smart_ts)));
+  box.append(now);
+  if(e.tbw==null){
+    box.append(el('p',t('assumption')));
+    box.append(el('p',link('/drive?serial='+encodeURIComponent(d.serial),t('tbw_unset_link'))));
+  }
+  if(e.tbw!=null&&e.source_kind==='estimated')box.append(el('p',t('estimated_note')));
   if(e.short)box.append(el('p',t('short')));
-  if(d.lifetime_written_bytes==null)box.append(el('p',t('observed'),' ',stamp(d.first_seen)));
+  if(c?.state==='conflict'||(c?.state==='none'&&d.lifetime_written_bytes==null))box.append(el('p',t('observed'),' ',stamp(d.first_seen)));
   return box;
 }
 function ranking(rows){return el('section',table(['name','exe','writes'],rows.map(p=>[p.name,p.exe_path,bytes(p.bytes)])),el('p',t('demand')));}
@@ -65,21 +79,69 @@ async function home(){
   for(const d of drives)g.append(card(d));
   main.append(el('h2',t('top')),ranking(await api('processes?range=today')));
 }
+function breakdown(d){
+  const c=d.combined;
+  if(!c||c.state==='none')return null;
+  const box=el('section',el('h2',t('breakdown')));
+  if(c.state==='conflict'){
+    box.append(el('p',t('combined_conflict')));
+    return box;
+  }
+  if(c.state==='rollback'){
+    box.append(fields([['provisional_base',bytes(c.provisional_smart)],['provisional_delta',bytes(c.provisional_delta)],['total',bytes(d.total)],['smart_current',bytes(c.smart_current)]]));
+    box.append(el('p',t('combined_rollback')));
+  }else{
+    box.append(fields([['base',bytes(c.smart_base)],['source',c.source],['adopted',stamp(c.adopted_at)],['observed_delta',bytes(c.observed_delta)],['total',bytes(d.total)],['smart_current',bytes(c.smart_current)],['generation',c.generation]]));
+  }
+  box.append(el('p',t('recon'),' ',c.last_verdict?t('recon_'+c.last_verdict):'—'));
+  if(c.diverged&&c.diverged_since)box.append(el('p',t('diverged_since'),' ',stamp(c.diverged_since)));
+  if(c.last_diverged_from)box.append(el('p',t('diverged_resolved'),' ',stamp(c.last_diverged_from),' → ',stamp(c.last_diverged_to)));
+  if(d.baseline_history?.length>1)box.append(table(['generation','state','adopted','base'],d.baseline_history.map(b=>[b.generation,b.state,stamp(b.adopted_at),bytes(b.smart_bytes)])));
+  if(d.reconciliation?.length)box.append(el('h3',t('recon')),table(['date','SMART','disk','recon'],d.reconciliation.map(r=>[stamp(r.ts),bytes(r.delta_smart),bytes(r.delta_observed),r.verdict])));
+  return box;
+}
+function promptView(text){
+  const pre=el('pre',text);
+  const copy=el('button',t('copy'));copy.type='button';
+  copy.onclick=async()=>{try{await navigator.clipboard.writeText(text);copy.textContent=t('copied');}catch(_){const range=document.createRange();range.selectNodeContents(pre);const sel=getSelection();sel.removeAllRanges();sel.addRange(range);}};
+  const wrap=el('div');wrap.append(pre,copy);
+  return wrap;
+}
+async function tbwPrompt(d){
+  const box=el('section',el('h2',t('tbw_prompt')),el('p',t('tbw_prompt_note')));
+  const out=el('div');
+  box.append(button('tbw_prompt_show',async()=>{
+    const r=await api('tbw-prompt?serial='+encodeURIComponent(d.serial)+'&lang='+lang);
+    out.replaceChildren(promptView(r.prompt));
+  }),out);
+  return box;
+}
 async function detail(){
   const d=await api('drive'+location.search),e=d.estimate;
-  grid().append(card(d),el('section',fields([['model',d.model],['serial',d.serial],['firmware',d.firmware],['device',d.device_name],['hours',d.power_on_hours],['cycles',d.power_cycles],['status',d.exit_status],['tbw',e.tbw],['remaining',bytes(e.remaining)],['avg1',bytes(e.average[0])],['avg30',bytes(e.average[2])]]),el('p',t(e.tbw==null?'formula600':'formula')),el('p',t('note'))));
+  const nvme=d.json?.nvme_smart_health_information_log;
+  const info=el('section',fields([['model',d.model],['serial',d.serial],['firmware',d.firmware],['device',d.device_name],['hours',d.power_on_hours],['cycles',d.power_cycles],['status',d.exit_status],['tbw',e.tbw],['tbw_source',e.tbw==null?'—':t('source_'+(e.source_kind||'unset'))],['remaining',bytes(e.remaining)],['avg1',bytes(e.average[0])],['avg30',bytes(e.average[2])]]));
+  if(nvme)info.append(fields([['unsafe',fmt(nvme.unsafe_shutdowns)],['media_errors',fmt(nvme.media_errors)]]));
+  if(e.tbw!=null&&e.source_kind==='estimated')info.append(el('p',t('estimated_note')));
+  if(e.tbw_url){const a=el('a',e.tbw_url);a.href=e.tbw_url;a.target='_blank';a.rel='noopener';info.append(el('p',t('tbw_url'),' ',a));}
+  info.append(el('p',t(e.tbw==null?'formula600':'formula')),el('p',t('note')));
+  grid().append(card(d),info);
+  const bd=breakdown(d);
+  if(bd)main.append(bd);
+  main.append(await tbwPrompt(d));
   const max=Math.max(1,...d.daily.map(r=>r.written_bytes));
-  main.append(el('section',el('h2',t('daily')),table(['date','writes',''],d.daily.map(r=>{
+  main.append(el('section',el('h2',t('daily')),table(['date','writes','wear',''],d.daily.map(r=>{
     const bar=el('progress');bar.max=max;bar.value=r.written_bytes;
-    return [r.date,bytes(r.written_bytes),bar];
+    return [r.date,bytes(r.written_bytes),fmt(r.wear_percent,'%'),bar];
   }))));
   const smart=el('section',el('h2',t('smart')));
+  if(d.smart_ts)smart.append(el('p',t('updated'),' ',stamp(d.smart_ts)));
   const attrs=d.json?.ata_smart_attributes?.table;
   if(attrs){
     if(d.wear_percent==null&&d.lifetime_written_bytes==null)smart.append(el('p',t('unknown')));
     smart.append(table(['ID','name','value','worst','threshold','raw'],attrs.map(a=>[a.id,a.name,a.value,a.worst,a.thresh,a.raw.string??a.raw.value])));
   }else if(!d.json?.nvme_smart_health_information_log)smart.append(el('p',t('unavailable')));
   smart.append(el('pre',JSON.stringify(d.json,null,2)));main.append(smart);
+  if(d.events?.length)main.append(el('section',el('h2',t('events')),table(['date','kind','detail'],d.events.map(ev=>[stamp(ev.ts),t('event_'+ev.kind),ev.detail]))));
 }
 async function processes(){
   const range=select(['24h','7d','30d'],'24h');main.append(range);
@@ -124,7 +186,17 @@ async function settings(info){
   for(const d of await api('drives'))cfg.drives[d.serial]??={name:'',excluded:false};
   for(const [serial,d] of Object.entries(cfg.drives)){
     const panel=el('section',el('h2',serial));g.append(panel);
-    input(panel,d,'name','text');input(panel,d,'tbw');input(panel,d,'excluded','checkbox');input(panel,d,'wear');input(panel,d,'temperature');
+    input(panel,d,'name','text');input(panel,d,'tbw');
+    const src=select(['source_unset','source_official','source_estimated'],'source_'+(d.source_kind||'unset'));
+    src.onchange=()=>{d.source_kind=src.value==='source_unset'?null:src.value.slice(7);};
+    panel.append(el('label',t('tbw_source'),src));
+    d.tbw_url??='';input(panel,d,'tbw_url','text');
+    const holder=el('div');
+    panel.append(button('tbw_prompt_show',async()=>{
+      const r=await api('tbw-prompt?serial='+encodeURIComponent(serial)+'&lang='+lang);
+      holder.replaceChildren(promptView(r.prompt));
+    }),holder);
+    input(panel,d,'excluded','checkbox');input(panel,d,'wear');input(panel,d,'temperature');
   }
   main.append(button('save',async()=>{cfg.language=choice.value;await api('settings',cfg);language(cfg.language);}),el('section',el('h2',t('db'),' · ',bytes(info.bytes)),fields(Object.entries(info.counts))));
 }
@@ -139,5 +211,7 @@ async function start(){
   const info=await api('dbinfo');
   if(info.missing.length)main.append(el('p',t('missing'),' ',info.missing.join(', ')));
   await ({'/':home,'/drive':detail,'/settings':settings,'/processes':processes,'/speedtest':speed})[location.pathname](info);
+  // SMART-driven panels follow the collection interval (DESIGN §11.6).
+  if(['/', '/drive'].includes(location.pathname))setTimeout(()=>location.reload(),Math.max(5,info.smart_sec||600)*1000);
 }
 start().catch(error);

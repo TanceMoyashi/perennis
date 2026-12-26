@@ -24,6 +24,8 @@ token = ""
 # [drives."SERIAL"]
 # name = "Storage" # display name
 # tbw = 360.0 # rated endurance in decimal TB
+# source_kind = "official" # "official" or "estimated" (chip-derived estimate)
+# tbw_url = "https://example.com/datasheet" # source URL memo
 # excluded = false # suspend monitoring
 # wear = 85 # percent
 # temperature = 65 # Celsius

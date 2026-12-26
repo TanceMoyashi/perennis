@@ -27,20 +27,35 @@ pub struct Smart {
     pub total: Option<i64>,
     pub wear: Option<f64>,
     pub passed: Option<bool>,
+    // Baseline provenance for DESIGN §11: where `total` came from, its
+    // reporting unit in bytes, and whether the unit is calibrated.
+    pub source: Option<String>,
+    pub unit_bytes: Option<i64>,
+    pub calibrated: bool,
 }
 pub fn parse(device: &str, status: i32, j: Value) -> Smart {
     let n = &j["nvme_smart_health_information_log"];
     let model = j["model_name"].as_str().unwrap_or(device);
-    let (total, wear) = if n.is_object() {
+    let (total, wear, source, unit_bytes, calibrated) = if n.is_object() {
         (
             n["data_units_written"]
                 .as_i64()
                 .filter(|v| *v > 0)
                 .and_then(|v| v.checked_mul(512000)),
             None,
+            Some("nvme_duw".to_string()),
+            Some(512000),
+            true,
         )
     } else {
-        crate::sata_models::interpret(model, &j["ata_smart_attributes"]["table"])
+        let r = crate::sata_models::interpret(model, &j["ata_smart_attributes"]["table"]);
+        (
+            r.total,
+            r.wear,
+            r.attr.map(|id| format!("sata_attr:{id}")),
+            r.unit_bytes,
+            r.calibrated,
+        )
     };
     Smart {
         serial: j["serial_number"]
@@ -64,6 +79,9 @@ pub fn parse(device: &str, status: i32, j: Value) -> Smart {
         passed: j["smart_status"]["passed"].as_bool(),
         total,
         wear,
+        source: if total.is_some() { source } else { None },
+        unit_bytes: if total.is_some() { unit_bytes } else { None },
+        calibrated: calibrated && total.is_some(),
         status,
         json: j,
     }
@@ -114,6 +132,9 @@ fn fixtures() {
         (n.status, n.total, n.used, n.temperature),
         (8, Some(1024000), Some(103), Some(45.))
     );
+    assert_eq!(n.source.as_deref(), Some("nvme_duw"));
+    assert_eq!(n.unit_bytes, Some(512000));
+    assert!(n.calibrated);
     let s = parse(
         "sda",
         0,

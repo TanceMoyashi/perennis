@@ -35,6 +35,11 @@ pub struct Settings {
 pub struct Drive {
     pub name: String,
     pub tbw: Option<f64>,
+    // DESIGN §11.7: provenance of the TBW value ("official" or
+    // "estimated") and an optional source URL memo.
+    #[serde(alias = "tbw_source")]
+    pub source_kind: Option<String>,
+    pub tbw_url: String,
     pub excluded: bool,
     pub wear: Option<u8>,
     pub temperature: Option<i16>,
@@ -50,10 +55,15 @@ impl Settings {
         if self.raw_days < 30
             || [self.counter_sec, self.smart_sec, self.process_days].contains(&0)
             || !matches!(self.language.as_str(), "ja" | "en")
-            || self
-                .drives
-                .values()
-                .any(|d| d.tbw.is_some_and(|v| v <= 0. || !(v * 1e12).is_finite()))
+            || self.drives.values().any(|d| {
+                d.tbw.is_some_and(|v| v <= 0. || !(v * 1e12).is_finite())
+                    || !matches!(
+                        d.source_kind.as_deref(),
+                        None | Some("official") | Some("estimated")
+                    )
+                    || d.tbw_url.len() > 2000
+                    || d.tbw_url.chars().any(|ch| ch.is_control())
+            })
         {
             return Err("invalid settings".into());
         }
