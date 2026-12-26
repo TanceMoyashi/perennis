@@ -1,0 +1,9 @@
+/target
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+config.local.toml
+/DESIGN-REF.md
+/ALGORITHM.md
+/WORKORDER.md

@@ -1,0 +1,25 @@
+[[model]]
+match = "CT1000MX500SSD1"
+family = "Crucial MX500"
+total_written_attr = 246
+total_written_unit_bytes = 512
+wear_attr = 202
+wear_kind = "lifetime_remain"
+
+[[model]]
+match = "SanDisk SD8SB8U"
+family = "SanDisk X400"
+total_written_attr = 241
+# Despite the attribute name, the measured increase of 64 per GiB means 16 MiB per count.
+total_written_unit_bytes = 16777216
+wear_attr = 201
+wear_kind = "lifetime_remain"
+
+# Example only. Verify vendor units before enabling.
+# [[model]]
+# match = "EXAMPLE"
+# family = "Example SSD"
+# total_written_attr = 241
+# total_written_unit_bytes = 512
+# wear_attr = 233
+# wear_kind = "lifetime_remain"

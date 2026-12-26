@@ -1,0 +1,29 @@
+# SQLite database and collector socket (restart to change)
+db_path = "/var/lib/perennis/perennis.db"
+socket_path = "/run/perennis/control.sock"
+# Poll intervals in seconds
+counter_sec = 60
+smart_sec = 600
+# Raw retention and process history in days. Drive history is permanent.
+raw_days = 90
+process_days = 365
+# Warning thresholds in percent and degrees Celsius
+wear = 80
+temperature = 70
+# Default interface language (ja or en)
+language = "ja"
+
+[webui]
+# Listening address and TCP port
+bind = "0.0.0.0"
+port = 8790
+# Set a long random URL-safe secret before starting serve
+token = ""
+
+# Optional overrides keyed by serial number
+# [drives."SERIAL"]
+# name = "Storage" # display name
+# tbw = 360.0 # rated endurance in decimal TB
+# excluded = false # suspend monitoring
+# wear = 85 # percent
+# temperature = 65 # Celsius

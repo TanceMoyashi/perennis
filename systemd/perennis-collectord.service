@@ -1,0 +1,16 @@
+[Unit]
+Description=perennis SSD collector
+
+[Service]
+User=root
+Group=perennis
+StateDirectory=perennis
+StateDirectoryMode=0770
+RuntimeDirectory=perennis
+RuntimeDirectoryMode=0750
+UMask=0027
+ExecStart=/usr/local/bin/perennis collectord --config /etc/perennis/config.toml
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

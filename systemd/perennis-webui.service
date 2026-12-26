@@ -1,0 +1,14 @@
+[Unit]
+Description=perennis Web UI
+After=perennis-collectord.service network.target
+Wants=perennis-collectord.service
+
+[Service]
+User=perennis
+Group=perennis
+NoNewPrivileges=true
+ExecStart=/usr/local/bin/perennis serve --config /etc/perennis/config.toml
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
