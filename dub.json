@@ -1,0 +1,8 @@
+{
+ "name":"perennis",
+ "version":"0.3.1",
+ "targetType":"executable",
+ "configurations":[{"name":"application"},{"name":"unittest","targetType":"library"}],
+ "stringImportPaths":["assets"],
+ "lflags":["-l:libsqlite3.so.0"]
+}

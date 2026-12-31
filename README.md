@@ -9,6 +9,11 @@ with a WebUI. It is a Linux-native re-implementation of the concepts behind
 [SsdReady](https://github.com/crea7or/ssdready) (CEZEO software Ltd., MIT),
 extended with SMART health inspection and fio-based speed tests.
 
+> Version 0.3.1 rewrote the implementation from Rust to D (LDC) with no
+> behavior changes. The database format, configuration, WebUI and CLI are
+> identical to 0.2.1, and an existing 0.2.x database is used as-is.
+> See `PORTING.md` for details.
+
 ### Features
 
 - Per-drive write totals from `/proc/diskstats` deltas, cross-checked against
@@ -30,7 +35,7 @@ extended with SMART health inspection and fio-based speed tests.
 
 ### Components
 
-One Rust binary, three roles:
+One D binary, three roles:
 
 | Subcommand | Role |
 |---|---|
@@ -40,14 +45,15 @@ One Rust binary, three roles:
 
 ### Requirements
 
-- Linux, Rust (to build), `smartctl` (smartmontools)
+- Linux, LDC and dub (to build), SQLite 3 runtime library (`libsqlite3.so.0`),
+  `smartctl` (smartmontools)
 - `fio` (only for speed tests), `nvme` (optional)
 
 ### Quick start
 
 ```sh
-cargo build --release
-sudo install -m 0755 target/release/perennis /usr/local/bin/perennis
+dub build -b release
+sudo install -m 0755 perennis /usr/local/bin/perennis
 sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin perennis
 sudo install -d -m 0750 -o perennis -g perennis /etc/perennis
 sudo install -m 0600 -o perennis -g perennis config.example.toml /etc/perennis/config.toml
@@ -78,6 +84,10 @@ original SsdReady / CEZEO software Ltd., MIT).
 [SsdReady](https://github.com/crea7or/ssdready)（CEZEO software Ltd.、MIT）の発想と仕様を
 Linux ネイティブに再実装し、SMART による健康状態の確認と fio によるスピードテストを追加しました。
 
+> バージョン 0.3.1 では、実装言語を Rust から D（LDC）へ書き換えました。振る舞いは
+> 変えていません。データベース形式・設定・WebUI・CLI は 0.2.1 と同一で、
+> 0.2.x のデータベースはそのまま使えます。詳細は `PORTING.md` を参照してください。
+
 ### 機能
 
 - `/proc/diskstats` の差分によるドライブ別書き込み総量（NVMe の Data Units Written と突き合わせ）
@@ -96,7 +106,7 @@ Linux ネイティブに再実装し、SMART による健康状態の確認と f
 
 ### 構成
 
-Rust の単一バイナリで、役割はサブコマンドで分けます。
+D の単一バイナリで、役割はサブコマンドで分けます。
 
 | サブコマンド | 役割 |
 |---|---|
@@ -106,14 +116,15 @@ Rust の単一バイナリで、役割はサブコマンドで分けます。
 
 ### 動作要件
 
-- Linux、Rust（ビルド用）、`smartctl`（smartmontools）
+- Linux、LDC と dub（ビルド用）、SQLite 3 の実行時ライブラリ（`libsqlite3.so.0`）、
+  `smartctl`（smartmontools）
 - `fio`（スピードテスト用）、`nvme`（任意）
 
 ### クイックスタート
 
 ```sh
-cargo build --release
-sudo install -m 0755 target/release/perennis /usr/local/bin/perennis
+dub build -b release
+sudo install -m 0755 perennis /usr/local/bin/perennis
 sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin perennis
 sudo install -d -m 0750 -o perennis -g perennis /etc/perennis
 sudo install -m 0600 -o perennis -g perennis config.example.toml /etc/perennis/config.toml

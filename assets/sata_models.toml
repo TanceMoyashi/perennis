@@ -1,0 +1,15 @@
+[[model]]
+match = "CT1000MX500SSD1"
+total_written_attr = 246
+total_written_unit_bytes = 512
+wear_attr = 202
+wear_kind = "lifetime_remain"
+calibrated = true
+
+[[model]]
+match = "SanDisk SD8SB8U"
+total_written_attr = 241
+total_written_unit_bytes = 16777216
+wear_attr = 201
+wear_kind = "lifetime_remain"
+calibrated = true
